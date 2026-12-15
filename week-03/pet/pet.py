@@ -1,4 +1,4 @@
-"""데스크톱 펫 - 5단계: 투명한 창 + 끌어서 옮기기 + 우클릭 종료 + 칠 때 번갈아 움직이기."""
+"""데스크톱 펫 - 6단계: 투명한 창 + 끌어서 옮기기 + 우클릭 종료 + 칠 때 움직이기 + 잠자기."""
 import sys
 from pathlib import Path
 
@@ -8,6 +8,7 @@ from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QApplication, QLabel, QMenu
 
 FRAMES = Path(__file__).parent / "frames"
+SLEEP_AFTER_SEC = 10  # 키를 이만큼 안 누르면 잔다(초)
 MARGIN = 20  # 화면 가장자리에서 띄울 거리(px)
 REST_AFTER_MS = 1000  # 키를 안 누른 채 이만큼 지나면 쉬는 모습으로(ms)
 
@@ -23,13 +24,17 @@ class Pet(QLabel):
         self.setAttribute(Qt.WA_TranslucentBackground)  # 배경 투명
         self._pix = {
             name: QPixmap(str(FRAMES / f"{name}.png"))
-            for name in ("rest", "type_right", "type_left")
+            for name in ("rest", "type_right", "type_left", "sleep")
         }
         self._next_right = True  # 다음에 보여 줄 발
         self._rest_timer = QTimer(self)
         self._rest_timer.setSingleShot(True)
         self._rest_timer.timeout.connect(lambda: self.show_frame("rest"))
+        self._sleep_timer = QTimer(self)
+        self._sleep_timer.setSingleShot(True)
+        self._sleep_timer.timeout.connect(self.fall_asleep)
         self.show_frame("rest")
+        self._sleep_timer.start(SLEEP_AFTER_SEC * 1000)
         self.move_to_corner()
 
     def show_frame(self, name):
@@ -41,6 +46,11 @@ class Pet(QLabel):
         self.show_frame("type_right" if self._next_right else "type_left")
         self._next_right = not self._next_right
         self._rest_timer.start(REST_AFTER_MS)
+        self._sleep_timer.start(SLEEP_AFTER_SEC * 1000)  # 누르면 깨고, 잠 시계도 처음부터
+
+    def fall_asleep(self):
+        self._rest_timer.stop()
+        self.show_frame("sleep")
 
     # --- 마우스: 왼쪽 버튼으로 끌기, 우클릭으로 메뉴 ---
     def mousePressEvent(self, event):

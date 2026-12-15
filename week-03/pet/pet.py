@@ -1,7 +1,8 @@
-"""데스크톱 펫 - 3단계: 투명한 창 + 끌어서 옮기기 + 우클릭 종료."""
+"""데스크톱 펫 - 4단계: 투명한 창 + 끌어서 옮기기 + 우클릭 종료 + 키 횟수 세기."""
 import sys
 from pathlib import Path
 
+from pynput import keyboard
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QApplication, QLabel, QMenu
@@ -52,10 +53,35 @@ class Pet(QLabel):
         )
 
 
+class PressCounter:
+    """어느 창에서든 자판을 몇 번 눌렀는지 숫자만 센다.
+
+    눌린 것이 무엇인지는 받지도, 보관하지도, 보여 주지도 않는다.
+    """
+
+    def __init__(self):
+        self.count = 0
+        self._listener = keyboard.Listener(on_press=self._on_press)
+
+    def _on_press(self, _ignored):
+        # 받은 값은 쓰지 않고 버린다. 횟수만 1 올린다.
+        self.count += 1
+        print(self.count, flush=True)
+
+    def start(self):
+        self._listener.start()
+
+    def stop(self):
+        self._listener.stop()
+
+
 def main():
     app = QApplication(sys.argv)
     pet = Pet()
     pet.show()
+    counter = PressCounter()
+    counter.start()
+    app.aboutToQuit.connect(counter.stop)
     sys.exit(app.exec())
 
 

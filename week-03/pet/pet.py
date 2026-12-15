@@ -1,14 +1,15 @@
-"""데스크톱 펫 - 4단계: 투명한 창 + 끌어서 옮기기 + 우클릭 종료 + 키 횟수 세기."""
+"""데스크톱 펫 - 5단계: 투명한 창 + 끌어서 옮기기 + 우클릭 종료 + 칠 때 번갈아 움직이기."""
 import sys
 from pathlib import Path
 
 from pynput import keyboard
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QApplication, QLabel, QMenu
 
 FRAMES = Path(__file__).parent / "frames"
 MARGIN = 20  # 화면 가장자리에서 띄울 거리(px)
+REST_AFTER_MS = 1000  # 키를 안 누른 채 이만큼 지나면 쉬는 모습으로(ms)
 
 
 class Pet(QLabel):
@@ -20,9 +21,26 @@ class Pet(QLabel):
             Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
         )
         self.setAttribute(Qt.WA_TranslucentBackground)  # 배경 투명
-        self.setPixmap(QPixmap(str(FRAMES / "rest.png")))
-        self.adjustSize()
+        self._pix = {
+            name: QPixmap(str(FRAMES / f"{name}.png"))
+            for name in ("rest", "type_right", "type_left")
+        }
+        self._next_right = True  # 다음에 보여 줄 발
+        self._rest_timer = QTimer(self)
+        self._rest_timer.setSingleShot(True)
+        self._rest_timer.timeout.connect(lambda: self.show_frame("rest"))
+        self.show_frame("rest")
         self.move_to_corner()
+
+    def show_frame(self, name):
+        self.setPixmap(self._pix[name])
+        self.adjustSize()
+
+    def on_press(self):
+        """키가 눌릴 때마다 오른발·왼발을 번갈아 보여 주고, 쉬는 타이머를 다시 맞춘다."""
+        self.show_frame("type_right" if self._next_right else "type_left")
+        self._next_right = not self._next_right
+        self._rest_timer.start(REST_AFTER_MS)
 
     # --- 마우스: 왼쪽 버튼으로 끌기, 우클릭으로 메뉴 ---
     def mousePressEvent(self, event):
@@ -53,20 +71,23 @@ class Pet(QLabel):
         )
 
 
-class PressCounter:
-    """어느 창에서든 자판을 몇 번 눌렀는지 숫자만 센다.
+class PressCounter(QObject):
+    """어느 창에서든 자판을 눌렀다는 사실만 알린다.
 
     눌린 것이 무엇인지는 받지도, 보관하지도, 보여 주지도 않는다.
+    키 듣기는 다른 스레드에서 돌기 때문에 화면은 직접 건드리지 않고
+    신호(pressed)로만 알린다. Qt 가 이 신호를 화면 스레드로 안전하게 넘긴다.
     """
 
+    pressed = Signal()
+
     def __init__(self):
-        self.count = 0
+        super().__init__()
         self._listener = keyboard.Listener(on_press=self._on_press)
 
     def _on_press(self, _ignored):
-        # 받은 값은 쓰지 않고 버린다. 횟수만 1 올린다.
-        self.count += 1
-        print(self.count, flush=True)
+        # 받은 값은 쓰지 않고 버린다. 눌렸다는 신호만 보낸다.
+        self.pressed.emit()
 
     def start(self):
         self._listener.start()
@@ -80,6 +101,7 @@ def main():
     pet = Pet()
     pet.show()
     counter = PressCounter()
+    counter.pressed.connect(pet.on_press)
     counter.start()
     app.aboutToQuit.connect(counter.stop)
     sys.exit(app.exec())

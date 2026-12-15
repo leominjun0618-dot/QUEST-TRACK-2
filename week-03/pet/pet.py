@@ -1,5 +1,6 @@
-"""데스크톱 펫 - 6단계: 투명한 창 + 끌어서 옮기기 + 우클릭 종료 + 칠 때 움직이기 + 잠자기."""
+"""데스크톱 펫 - 투명한 창 + 끌어서 옮기기 + 우클릭 종료 + 칠 때 움직이기 + 잠자기 + 탁 소리."""
 import sys
+import winsound
 from pathlib import Path
 
 from pynput import keyboard
@@ -8,6 +9,8 @@ from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QApplication, QLabel, QMenu
 
 FRAMES = Path(__file__).parent / "frames"
+TAK_SOUND = Path(__file__).parent / "sounds" / "tak.wav"
+SOUND_ON = True  # False 로 바꾸면 소리가 꺼진다
 SLEEP_AFTER_SEC = 10  # 키를 이만큼 안 누르면 잔다(초)
 MARGIN = 20  # 화면 가장자리에서 띄울 거리(px)
 REST_AFTER_MS = 1000  # 키를 안 누른 채 이만큼 지나면 쉬는 모습으로(ms)
@@ -47,6 +50,13 @@ class Pet(QLabel):
         self._next_right = not self._next_right
         self._rest_timer.start(REST_AFTER_MS)
         self._sleep_timer.start(SLEEP_AFTER_SEC * 1000)  # 누르면 깨고, 잠 시계도 처음부터
+        self.play_tak()
+
+    def play_tak(self):
+        """앞발이 내려갈 때 짧은 소리. 어떤 키인지와 상관없이 늘 같은 소리다."""
+        if SOUND_ON:
+            # 기다리지 않고 바로 돌아오며, 연달아 누르면 앞 소리를 끊고 새로 낸다.
+            winsound.PlaySound(str(TAK_SOUND), winsound.SND_FILENAME | winsound.SND_ASYNC)
 
     def fall_asleep(self):
         self._rest_timer.stop()

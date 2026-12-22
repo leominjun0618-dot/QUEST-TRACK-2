@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>공룡의 오렌지 먹기</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #16241a; color: #eee; font-family: "Malgun Gothic", sans-serif; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  canvas { width: min(100vw, 160vh); max-width: 960px; height: auto; image-rendering: pixelated; }
+  p { margin: 8px 0 0; font-size: 14px; color: #bcd0bf; }
+</style>
+</head>
+<body>
+<canvas id="game" width="960" height="540"></canvas>
+<p>← ↑ ↓ → 방향키로 공룡을 움직여 오렌지를 먹어요</p>
+<script src="game.js"></script>
+</body>
+</html>

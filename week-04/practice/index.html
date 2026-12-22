@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>오렌지 모으기 (연습 게임)</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #14121f; color: #eee; font-family: "Malgun Gothic", sans-serif; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  canvas { width: min(100vw, 177.78vh); max-width: 960px; height: auto; image-rendering: pixelated; background: #000; }
+  p { margin: 8px 0 0; font-size: 14px; color: #bbb; }
+</style>
+</head>
+<body>
+<canvas id="game" width="960" height="540"></canvas>
+<p>← → 움직이기 · 스페이스 점프 · M 소리 켜고 끄기 · R 다시 시작</p>
+<script src="game.js"></script>
+</body>
+</html>

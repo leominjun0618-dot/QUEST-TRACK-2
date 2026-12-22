@@ -1,5 +1,5 @@
 // 내 게임(week-04/index.html) 확인 도구.  실행: node week-04/check/check-my-game.js [사진을 저장할 폴더]
-// Edge 를 눈에 안 보이게 띄우고, 방향키를 실제로 눌러서 움직이기, 오렌지 먹기, 괴물과 데미지를 확인한다.
+// Edge 를 눈에 안 보이게 띄우고, 키를 실제로 눌러서 걷기·점프, 오렌지 먹기, 괴물과 데미지, 이긴/진 화면을 확인한다.
 // 사진은 기본으로 임시 폴더에 저장한다 (커밋하지 않는다).
 'use strict';
 const fs = require('fs'), path = require('path'), os = require('os');
@@ -43,142 +43,152 @@ const ok = (c, m) => { console.log((c ? '  통과 ' : '  실패 ') + m); if (!c)
     const shot = async name => fs.writeFileSync(path.join(outDir, name), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64'));
 
     // 지금 누르고 있어야 하는 키만 눌러 둔다
+    const KEY = { Space: ' ', KeyR: 'r', KeyM: 'm' };
+    const press = (type, code) => send('Input.dispatchKeyEvent', { type, code, key: KEY[code] || code });
     const held = new Set();
     const hold = async (...want) => {
-      for (const k of [...held]) if (!want.includes(k)) { await send('Input.dispatchKeyEvent', { type: 'keyUp', code: k, key: k }); held.delete(k); }
-      for (const k of want) if (!held.has(k)) { await send('Input.dispatchKeyEvent', { type: 'keyDown', code: k, key: k }); held.add(k); }
+      for (const k of [...held]) if (!want.includes(k)) { await press('keyUp', k); held.delete(k); }
+      for (const k of want) if (!held.has(k)) { await press('keyDown', k); held.add(k); }
     };
-    const pos = () => ev('({ x: dino.x, y: dino.y })');
-    const open = async () => { await send('Page.navigate', { url }); await sleep(1500); };
+    const tap = async code => { await press('keyDown', code); await press('keyUp', code); await sleep(100); };
+    const until = async (expr, ms = 4000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(20)) if (await ev(expr)) return true; return false; };
+    const open = async () => { await send('Page.navigate', { url }); await until("typeof state !== 'undefined' && state === 'play'"); };
 
     await send('Runtime.enable'); await send('Page.enable');
+    // 소리가 날 때마다 "파일@빠르기" 를 적어 둔다
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__played = []; const realPlay = HTMLMediaElement.prototype.play;
+      HTMLMediaElement.prototype.play = function () { __played.push(this.src.split('/').pop() + '@' + this.playbackRate); return realPlay.call(this); };` });
     await open();
-    ok(await ev('oranges.length === ORANGE_COUNT'), '게임이 열리고 오렌지가 정한 개수만큼 있다');
-    ok(await ev('Object.values(ANIMS).every(a => a.img.naturalWidth === a.fw * a.frames && a.img.naturalHeight === a.fh)'), '그림이 모두 불러와졌고 프레임 크기가 맞다 (무 괴물 포함)');
+    ok(await ev('oranges.length === ORANGE_COUNT && dino.hp === 3 && collected === 0'), '게임이 열리고 오렌지 10개, 하트 3개, 점수 0 으로 시작한다');
+    ok(await ev('[...Object.values(ANIMS), TILES].every(a => a.img.naturalWidth > 0) && Object.values(ANIMS).every(a => a.img.naturalWidth === a.fw * a.frames && a.img.naturalHeight === a.fh)'), '그림이 모두 불러와졌고 프레임 크기가 맞다');
     ok(await ev('ctx.imageSmoothingEnabled') === false, '픽셀 아트를 흐리지 않게 그린다');
     await shot('1-start.png');
 
-    // 화면이 창 크기에 맞게 다 들어오는지 (노트북, 휴대폰 크기)
     for (const [name, width, height] of [['노트북', 1366, 650], ['휴대폰', 390, 800]]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
       await sleep(200);
       ok(await ev('document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight'), `${name} 크기(${width}×${height})에서 화면이 안 잘린다`);
-      await shot(`6-size-${width}.png`);
+      await shot(`2-size-${width}.png`);
     }
     await send('Emulation.clearDeviceMetricsOverride');
-    // 안 보이게 띄운 Edge 는 빈 페이지도 1초에 30장면쯤이라, 장면 수 대신 그리는 시간을 잰다
     const ms = await ev('(() => { const t = performance.now(); for (let i = 0; i < 100; i++) draw(); return (performance.now() - t) / 100; })()');
     ok(ms < 8, `한 장면을 그리는 계산이 ${ms.toFixed(1)}밀리초 걸린다 (8 보다 작아야 한다)`);
-    ok(await ev('(() => { for (let i = 0; i < 300; i++) { resetGame(); if (oranges.some(o => o.x > W - 190 && o.y < 100)) return false; } return true; })()'), '오렌지가 하트 판에 가려지지 않는다 (300번)');
-    await ev('dino.x = W - 80; dino.y = 40; enemies = []');
-    await sleep(100);
-    await shot('7-under-hearts.png');
-    await open();
 
-    const firstMap = await ev('JSON.stringify(oranges)');
-
-    // 괴물이 돌아다니는지 (공룡은 안 다치게 해 둔다)
-    ok(await ev('enemies.length === ENEMY_COUNT && dino.hp === 3'), '괴물이 정한 개수만큼 있고 하트 3개로 시작한다');
-    ok(await ev(`(() => { for (let i = 0; i < 300; i++) { resetGame(); if (enemies.some(e => Math.hypot(e.x - dino.x, e.y - dino.y) <= 220)) return false; } return true; })()`), '괴물이 공룡 바로 옆에서 시작하지 않는다 (300번)');
-    await ev('dino.safe = 1e9');
-    const before = await ev('enemies.map(e => [e.x, e.y])');
-    let inside = true;
-    for (let i = 0; i < 60; i++) { await sleep(100); inside = inside && await ev('enemies.every(e => e.x > 10 && e.x < W - 10 && e.y > 20 && e.y < H - 20)'); }
-    const after = await ev('enemies.map(e => [e.x, e.y])');
-    ok(after.every((p, i) => Math.hypot(p[0] - before[i][0], p[1] - before[i][1]) > 1), '괴물이 모두 움직인다');
-    ok(inside, '괴물이 화면 밖으로 안 나간다 (6초)');
-    await ev('enemies = []');   // 움직이기를 시험하는 동안은 괴물을 치운다
-
-    for (const [k, name, axis, sign] of [['ArrowLeft', '왼쪽', 'x', -1], ['ArrowRight', '오른쪽', 'x', 1], ['ArrowUp', '위쪽', 'y', -1], ['ArrowDown', '아래쪽', 'y', 1]]) {
-      const a = await pos(); await hold(k); await sleep(300); await hold(); const b = await pos();
-      const other = axis === 'x' ? 'y' : 'x';
-      ok((b[axis] - a[axis]) * sign > 30 && a[other] === b[other], `${name} 키를 누르면 ${name}으로 움직인다`);
-    }
-    const s1 = await pos(); await sleep(200); const s2 = await pos();
-    ok(s1.x === s2.x && s1.y === s2.y, '키를 떼면 멈춘다');
-
-    await hold('ArrowLeft', 'ArrowUp'); await sleep(4000);
-    ok(await ev('dino.x === dino.w / 2 && dino.y === dino.h / 2'), '왼쪽 위 끝에서 화면 밖으로 안 나간다');
-    await hold('ArrowRight', 'ArrowDown'); await sleep(5500);
-    ok(await ev('dino.x === W - dino.w / 2 && dino.y === H - dino.h / 2'), '오른쪽 아래 끝에서 화면 밖으로 안 나간다');
-    await hold();
-
-    // 데미지: 멈춰 있는 괴물 하나를 두고 방향키로 걸어가서 부딪힌다
-    await open();
-    await ev('enemies = [{ ...enemies[0], x: dino.x + 200, y: dino.y, vx: 0, vy: 0 }]');
-    await hold('ArrowRight');
-    for (let i = 0; i < 100 && await ev('dino.hp') === 3; i++) await sleep(20);
-    await hold();
-    ok(await ev('hurtTime > 0 && particles.length > 0'), '다치면 화면 효과가 나온다');
-    await shot('2-hurt-effect.png');
-    ok(await ev('dino.hp') === 2, '걸어가다 괴물에 닿으면 하트가 1개 줄어든다');
-    for (let i = 0; i < 30 && await ev('dino.safe > 0 && Math.floor(clock * 12) % 2 === 1'); i++) await sleep(10);
-    await shot('2-hurt.png');
-    await sleep(900);
-    ok(await ev('dino.hp') === 2, '다친 직후에는 계속 닿아 있어도 하트가 줄지 않는다');
-    for (let i = 0; i < 100 && await ev('dino.hp') === 2; i++) await sleep(20);
-    ok(await ev('dino.hp') === 1, '시간이 지나고도 닿아 있으면 하트가 또 줄어든다');
-    await ev('oranges.length = 4');
-    for (let i = 0; i < 150 && await ev('dino.hp') === 1; i++) await sleep(20);
-    ok(await ev('dino.hp === 3 && oranges.length === ORANGE_COUNT && enemies.length === ENEMY_COUNT && dino.x === W / 2'), '하트 3개를 다 잃으면 처음부터 다시 시작한다');
-
-    // 괴물이 있는 진짜 게임을 방향키로 해 본다: 괴물을 피하면서 오렌지를 다 먹을 수 있는지 (5번까지 도전)
-    const results = [];
-    for (let game = 0; game < 5 && !results.some(r => r.startsWith('성공')); game++) {
-      await open();
-      let left = await ev('oranges.length'), hp = 3, res = '시간 초과', pic = false;
-      for (const end = Date.now() + 60000; Date.now() < end;) {
-        const s = await ev(`(() => {
-          const d = (a, x, y) => Math.hypot(a.x - x, a.y - y);
-          const o = [...oranges].sort((a, b) => d(a, dino.x, dino.y) - d(b, dino.x, dino.y))[0];
-          let best = null, score = Infinity;
-          if (o) for (const dx of [-1, 0, 1]) for (const dy of [-1, 0, 1]) {
-            const n = Math.hypot(dx, dy) || 1; let danger = 0;
-            for (const t of [0.1, 0.25, 0.4]) {
-              const x = clamp(dino.x + dx / n * SPEED * t, dino.w / 2, W - dino.w / 2), y = clamp(dino.y + dy / n * SPEED * t, dino.h / 2, H - dino.h / 2);
-              for (const e of enemies) danger += Math.max(0, 95 - d({ x: e.x + e.vx * t, y: e.y + e.vy * t }, x, y)) * 20;
-            }
-            const sc = d(o, dino.x + dx / n * SPEED * 0.1, dino.y + dy / n * SPEED * 0.1) + danger;
-            if (sc < score) { score = sc; best = [dx, dy]; }
-          }
-          return { left: oranges.length, hp: dino.hp, best };
-        })()`);
-        if (s.left > left) { res = '실패(하트를 다 잃음)'; break; }
-        left = s.left; hp = s.hp;
-        if (!left) { res = `성공(남은 하트 ${hp}개)`; break; }
-        if (!pic && left <= 5) { pic = true; await shot('3-playing.png'); }
-        const [dx, dy] = s.best, want = [];
-        if (dx) want.push(dx > 0 ? 'ArrowRight' : 'ArrowLeft');
-        if (dy) want.push(dy > 0 ? 'ArrowDown' : 'ArrowUp');
-        await hold(...want); await sleep(15);
+    ok(await ev('(() => { for (let i = 0; i < 300; i++) { resetGame(); if (!oranges.every(o => PLATFORMS.some(p => o.x > p.x && o.x < p.x + p.w && o.y === p.y - 34))) return false; } return true; })()'), '오렌지가 모두 흙 블록 위에 있다 (300번)');
+    ok(await ev('(() => { for (let i = 0; i < 300; i++) { resetGame(); if (enemies.length !== 4 || enemies.some(e => e.x - dino.x < 300)) return false; } return true; })()'), '괴물 4마리가 공룡에게서 멀리서 시작한다 (300번)');
+    // 게임의 update() 로 실제처럼 뛰어 보며, 바닥에서 갈 수 있는 블록을 넓혀 간다
+    const reached = await ev(`(() => {
+      const jumpTo = (x, footY, dir, p) => {
+        resetGame(); enemies = []; oranges = [];
+        Object.assign(dino, { x, y: footY - dino.h, vy: JUMP_V, onGround: false });
+        keys.ArrowRight = dir > 0; keys.ArrowLeft = dir < 0;
+        for (let t = 0; t < 1.5; t += 1 / 60) { update(1 / 60); if (dino.onGround) break; }
+        keys.ArrowRight = keys.ArrowLeft = false;
+        return dino.y + dino.h === p.y && dino.x + dino.w > p.x && dino.x < p.x + p.w;
+      };
+      const got = new Set();
+      for (let grew = true; grew;) {
+        grew = false;
+        for (const p of PLATFORMS) {
+          if (got.has(p)) continue;
+          const starts = [{ from: p.x - 300, to: p.x + p.w + 300, y: GY }, ...[...got].map(s => ({ from: s.x - 20, to: s.x + s.w - 10, y: s.y }))];
+          if (starts.some(s => { for (let x = s.from; x <= s.to; x += 10) if (jumpTo(x, s.y, 1, p) || jumpTo(x, s.y, -1, p)) return true; return false; })) { got.add(p); grew = true; }
+        }
       }
-      await hold();
-      results.push(res);
-    }
-    ok(results.some(r => r.startsWith('성공')), '괴물을 피하면서 오렌지를 모두 먹을 수 있다: ' + results.join(', '));
+      return got.size;
+    })()`);
+    ok(reached === 10, `점프로 모든 흙 블록에 올라갈 수 있다 (${reached} / 10)`);
 
-    // 가까운 오렌지부터 방향키로 걸어가서 모두 먹는다
-    await open();
-    ok(firstMap !== await ev('JSON.stringify(oranges)'), '새로 열면 오렌지 위치가 바뀐다');
-    await ev('enemies = []');   // 오렌지 먹기만 따로 본다
-    const total = await ev('oranges.length');
-    let half = false;
-    for (const end = Date.now() + 60000; Date.now() < end;) {
-      const s = await ev(`(() => { const d = a => Math.hypot(a.x - dino.x, a.y - dino.y);
-        const o = [...oranges].sort((a, b) => d(a) - d(b))[0];
-        return { left: oranges.length, dx: o ? o.x - dino.x : 0, dy: o ? o.y - dino.y : 0 }; })()`);
-      if (!half && s.left <= total / 2) { half = true; await shot('4-half.png'); }
-      if (!s.left) break;
-      const want = [];
-      if (Math.abs(s.dx) > 12) want.push(s.dx > 0 ? 'ArrowRight' : 'ArrowLeft');
-      if (Math.abs(s.dy) > 12) want.push(s.dy > 0 ? 'ArrowDown' : 'ArrowUp');
-      await hold(...want); await sleep(15);
+    // 실제 키로 걷기와 점프
+    await open(); await ev('enemies = []');
+    let x = await ev('dino.x'); await hold('ArrowRight'); await sleep(500); await hold(); await sleep(100);
+    ok(await ev('dino.x') > x + 60, '→ 키를 누르면 오른쪽으로 걷는다');
+    x = await ev('dino.x'); await hold('ArrowLeft'); await sleep(300); await hold(); await sleep(100);
+    ok(await ev('dino.x') < x - 30, '← 키를 누르면 왼쪽으로 걷는다');
+    x = await ev('dino.x'); await sleep(300);
+    ok(await ev('dino.x') === x, '키를 떼면 멈춘다');
+    for (const k of ['Space', 'ArrowUp']) {
+      await until('dino.onGround'); await tap(k);
+      ok(await ev('!dino.onGround && dino.y < GY - dino.h') && await until('dino.onGround'), `${k === 'Space' ? '스페이스' : '↑'} 키로 점프하고 다시 땅에 내려온다`);
     }
-    await hold();
-    ok(await ev('oranges.length') === 0, '방향키로 걸어가서 오렌지를 모두 먹을 수 있다');
-    await shot('5-all-eaten.png');
-    await sleep(700);
-    ok(await ev('particles.length') === 0, '효과가 쌓이지 않고 사라진다');
+    await hold('ArrowLeft'); await sleep(1500); await hold();
+    ok(await ev('dino.x') === 0, '맵 왼쪽 끝에서 밖으로 안 나간다');
+    await ev('dino.x = WORLD_W - dino.w - 20'); await hold('ArrowRight'); await sleep(500); await hold();
+    ok(await ev('dino.x === WORLD_W - dino.w && camX === WORLD_W - W'), '맵 오른쪽 끝에서 밖으로 안 나가고 화면도 따라온다');
+
+    // 데미지
+    await open();
+    await ev('enemies = [{ ...enemies[0], x: 260, min: 260, max: 290 }]');
+    await hold('ArrowRight'); const hit = await until('dino.hp === 2'); await hold();
+    ok(hit, '걸어가다 괴물에 닿으면 하트가 1개 줄어든다');
+    ok(await ev('hurtTime > 0 && particles.length > 0'), '다치면 화면 효과가 나온다');
+    await shot('3-hurt.png');
+    const touch = 'dino.x = enemies[0].x; dino.y = GY - dino.h; dino.vy = 0;';
+    await ev(touch); await sleep(100);
+    ok(await ev('dino.hp') === 2, '다친 직후에는 또 닿아도 하트가 줄지 않는다');
+    await sleep(1600);
+    await ev('dino.x = enemies[0].x; dino.y = enemies[0].y - dino.h - 30; dino.vy = 0;');
+    ok(await until('enemies.length === 0') && await ev('dino.hp') === 2, '위에서 밟으면 안 다치고 괴물이 사라진다');
+
+    // 진 화면
+    await open();
+    await ev('enemies = [{ ...enemies[0], x: 400, min: 400, max: 430 }]; collected = 4; dino.hp = 1; ' + touch);
+    ok(await until("state === 'lost'"), '하트를 다 잃으면 진 화면이 나온다');
+    await tap('KeyR');
+    ok(await ev('state') === 'lost', '끝 화면이 뜨자마자 누른 키로는 넘어가지 않는다');
+    await sleep(2500);
+    ok(await ev('state') === 'lost' && await ev('collected') === 4, '키를 누르기 전까지 진 화면과 점수가 그대로 있다');
+    await shot('4-lost.png');
+    await tap('KeyR');
+    ok(await ev("state === 'play' && dino.hp === 3 && collected === 0 && enemies.length === 4 && oranges.length === ORANGE_COUNT"), '진 화면에서 R 을 누르면 처음부터 다시 시작한다');
+
+    // 이긴 화면: 블록 위 오렌지 자리로 옮겨 놓고 게임이 먹었다고 처리하는지 본다
+    for (const k of ['Enter', 'Space']) {
+      await open(); await ev('enemies = []');
+      for (let i = 0; i < 10; i++) {
+        await ev('oranges[0] && Object.assign(dino, { x: oranges[0].x - dino.w / 2, y: oranges[0].y - dino.h / 2, vy: 0 })'); await sleep(100);
+      }
+      ok(await until("state === 'won'") && await ev('collected') === 10, '10개를 모두 먹으면 점수 10 / 10 의 이긴 화면이 나온다');
+      await sleep(1200);
+      if (k === 'Enter') await shot('5-won.png');
+      await tap(k);
+      ok(await ev("state === 'play' && collected === 0 && dino.onGround"), `이긴 화면에서 ${k === 'Space' ? '스페이스' : k} 를 누르면 다시 시작한다`);
+    }
+    // 소리
+    const count = key => ev(`__played.filter(p => p === '${key}').length`);
+    await open(); await ev('enemies = []');
+    ok(await ev('bgm.paused && __played.length === 0'), '키를 누르기 전에는 소리가 안 난다');
+    ok(await until('bgm.readyState >= 3 && Object.values(sfx).every(a => a.readyState >= 3)'), '소리 파일 3개가 모두 불러와진다');
+    await tap('ArrowRight');
+    ok(await until('!bgm.paused && bgm.currentTime > 0.2') && await ev('bgm.loop'), '처음 키를 누르면 배경음악이 나오고 반복된다');
+    await until('dino.onGround'); await tap('Space');
+    ok(await count('falling.wav@1') === 1, '점프할 때 점프 소리가 한 번 난다');
+    await ev('Object.assign(dino, { x: oranges[0].x - dino.w / 2, y: oranges[0].y - dino.h / 2, vy: 0 })'); await sleep(200);
+    ok(await count('coin-double.wav@1') === 1, '오렌지를 먹을 때 소리가 한 번 난다');
+    await tap('KeyM');
+    ok(await ev('muted && bgm.muted'), 'M 을 누르면 소리가 꺼진다');
+    const before = await ev('__played.length');
+    await until('dino.onGround'); await tap('Space');
+    ok(await ev('__played.length') === before, '꺼 둔 동안에는 효과음이 안 난다');
+    await shot('6-muted.png');
+    await tap('KeyM');
+    ok(await ev('!muted && !bgm.muted'), 'M 을 다시 누르면 소리가 켜진다');
+
+    await open(); await ev('enemies = [{ ...enemies[0], x: 260, min: 260, max: 290 }]');
+    await hold('ArrowRight'); await until('dino.hp === 2'); await hold(); await sleep(200);
+    ok(await count('falling.wav@0.6') === 1, '다칠 때 소리가 한 번 난다');
+    await sleep(1600);
+    await ev('dino.x = enemies[0].x; dino.y = enemies[0].y - dino.h - 30; dino.vy = 0;'); await until('enemies.length === 0');
+    ok(await count('falling.wav@1.7') === 1, '괴물을 밟을 때 소리가 한 번 난다');
+
+    await ev('dino.hp = 1; dino.safe = 0; enemies = [{ x: dino.x, y: GY - 54, w: 30, h: 54, min: dino.x, max: dino.x + 30, dir: 1, dead: 0 }]; dino.y = GY - dino.h; dino.vy = 0');
+    await until("state === 'lost'"); await sleep(1000);
+    ok(await count('falling.wav@0.4') === 1 && await ev('bgm.paused'), '지면 배경음악이 멈추고 진 소리가 한 번 난다');
+    await tap('KeyR');
+    ok(await until('!bgm.paused && bgm.currentTime < 2'), '다시 시작하면 배경음악이 처음부터 나온다');
+    await ev('enemies = []; oranges = []; collected = ORANGE_COUNT'); await until("state === 'won'"); await sleep(300);
+    ok(await count('coin-double.wav@0.6') === 1 && await ev('bgm.paused'), '이기면 배경음악이 멈추고 이긴 소리가 한 번 난다');
+
     ok(errors.length === 0, '브라우저 오류가 없다' + (errors[0] ? ': ' + errors[0] : ''));
     console.log('\n사진 저장 위치: ' + outDir);
     ws.close();

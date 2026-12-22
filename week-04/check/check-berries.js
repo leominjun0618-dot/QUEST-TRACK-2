@@ -18,7 +18,32 @@ const sandbox = {
   addEventListener: noop, requestAnimationFrame: noop, performance, setTimeout, console, Math,
 };
 vm.createContext(sandbox);
-const api = vm.runInContext(code + '\n;({ reset: () => { resetGame(); return berries; }, PLATFORMS, GY, WORLD_W, TILE })', sandbox);
+const api = vm.runInContext(code + `
+;({ reset: () => { resetGame(); return berries; }, PLATFORMS, GY, WORLD_W, TILE,
+  // 게임의 update() 로 실제처럼 뛰어 본다: x 자리, 발 높이 footY 에서 dir 쪽으로 달리며 점프 → 블록 p 에 올라서면 true
+  jumpTo: (x, footY, dir, p) => {
+    resetGame(); enemies = []; berries = [];
+    Object.assign(player, { x, y: footY - player.h, vy: JUMP_V });
+    keys.ArrowRight = dir > 0; keys.ArrowLeft = dir < 0;
+    let landed = false;
+    for (let t = 0; t < 1.5 && !landed; t += 1 / 60) {
+      update(1 / 60);
+      if (player.onGround) { landed = player.y + player.h === p.y && player.x + player.w > p.x && player.x < p.x + p.w; break; }
+    }
+    keys.ArrowRight = keys.ArrowLeft = false;
+    return landed;
+  },
+  // 모든 블록 위를 왼쪽 끝에서 오른쪽 끝까지 걸어서 먹은 오렌지 개수
+  walkAll: () => {
+    resetGame(); enemies = [];
+    for (const p of PLATFORMS) {
+      Object.assign(player, { x: p.x, y: p.y - player.h, vy: 0 });
+      keys.ArrowRight = true;
+      while (player.x + player.w < p.x + p.w) update(1 / 60);
+      keys.ArrowRight = false;
+    }
+    return collected;
+  } })`, sandbox);
 
 let fails = 0;
 const ok = (cond, msg) => { console.log((cond ? '  통과 ' : '  실패 ') + msg); if (!cond) fails++; };
@@ -26,8 +51,23 @@ const ok = (cond, msg) => { console.log((cond ? '  통과 ' : '  실패 ') + msg
 const runs = Array.from({ length: 200 }, () => api.reset().map(b => ({ x: b.x, y: b.y })));
 ok(runs.every(r => r.length === 15), '매번 15개가 뿌려진다 (200번 시작)');
 ok(runs.every(r => r.every(b => b.x >= 150 && b.x <= api.WORLD_W && b.y <= api.GY && b.y > api.GY - 250)), '모두 월드 안, 땅 위쪽에 있다');
-ok(runs.every(r => r.every((a, i) => r.every((b, j) => i === j || Math.hypot(a.x - b.x, a.y - b.y) >= 60))), '서로 겹치지 않는다');
-ok(runs.every(r => r.every(b => !api.PLATFORMS.some(p => b.x > p.x && b.x < p.x + p.w && b.y > p.y - 6 && b.y < p.y + 40))), '발판 속에 파묻힌 오렌지가 없다');
+ok(runs.every(r => r.every((a, i) => r.every((b, j) => i === j || Math.hypot(a.x - b.x, a.y - b.y) >= 45))), '서로 겹치지 않는다');
+const onBlock = (b, p) => b.x >= p.x + 20 && b.x <= p.x + p.w - 20 && b.y === p.y - 34;
+ok(runs.every(r => r.every(b => api.PLATFORMS.some(p => onBlock(b, p)))), '모두 흙 블록 위에 있다 (바닥에는 없다)');
+ok(runs.every(r => api.PLATFORMS.every(p => r.some(b => onBlock(b, p)))), '흙 블록마다 오렌지가 1개 이상 있다');
+
+// 바닥에서 출발해 점프만으로 갈 수 있는 블록을 넓혀 간다
+const reached = new Set();
+for (let grew = true; grew;) {
+  grew = false;
+  for (const p of api.PLATFORMS) {
+    if (reached.has(p)) continue;
+    const starts = [{ from: p.x - 300, to: p.x + p.w + 300, y: api.GY }, ...[...reached].map(s => ({ from: s.x - 20, to: s.x + s.w - 10, y: s.y }))];
+    if (starts.some(s => { for (let x = s.from; x <= s.to; x += 10) if (api.jumpTo(x, s.y, 1, p) || api.jumpTo(x, s.y, -1, p)) return true; return false; })) { reached.add(p); grew = true; }
+  }
+}
+ok(reached.size === api.PLATFORMS.length, `점프로 모든 흙 블록에 올라갈 수 있다 (${reached.size} / ${api.PLATFORMS.length})`);
+ok(Array.from({ length: 50 }, () => api.walkAll()).every(n => n === 15), '블록 위를 걸으면 오렌지 15개를 모두 먹는다 (50번)');
 ok(new Set(runs.map(r => JSON.stringify(r))).size === runs.length, '시작할 때마다 위치가 달라진다');
 const xs = runs.flat().map(b => b.x);
 ok(Math.min(...xs) < api.WORLD_W * 0.2 && Math.max(...xs) > api.WORLD_W * 0.8, '월드 처음부터 끝까지 곳곳에 퍼진다');

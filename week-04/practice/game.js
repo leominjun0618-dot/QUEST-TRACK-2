@@ -86,22 +86,18 @@ const PLATFORMS = [
 
 let player, berries, enemies, collected, startTime, endTime, state = 'loading', camX = 0, clock = 0, hint = '';
 
-// 오렌지(딸기)를 월드 곳곳에 무작위로 뿌린다. 시작할 때마다 위치가 바뀐다.
-// 점프로 닿을 수 있는 높이만 쓴다: 땅 위, 땅에서 점프 높이, 발판 위(발판 위쪽에 있을 때)
+// 오렌지(딸기)를 공중에 떠 있는 흙 블록 위에만 무작위로 놓는다. 시작할 때마다 위치가 바뀐다.
+// 블록마다 1개씩 놓고, 남은 오렌지는 무작위로 고른 블록에 1개씩 더 놓는다.
 function scatterBerries(count) {
+  const order = PLATFORMS.map(p => ({ p, r: Math.random() })).sort((a, b) => a.r - b.r).map(o => o.p);
   const list = [];
-  let tries = 0;
-  while (list.length < count && tries++ < 1000) {
-    const x = 220 + Math.random() * (WORLD_W - 300);
-    const plat = PLATFORMS.find(p => x > p.x + 10 && x < p.x + p.w - 10);
-    const heights = [GY - 34, GY - 34, GY - 110];          // 땅 위(두 배로 자주), 점프 높이
-    if (plat) heights.push(plat.y - 34, plat.y - 34);      // 발판 위
-    const y = heights[Math.floor(Math.random() * heights.length)];
-    // 발판 속에 파묻히지 않게, 다른 오렌지와 너무 붙지 않게
-    if (PLATFORMS.some(p => x > p.x - 12 && x < p.x + p.w + 12 && y > p.y - 12 && y < p.y + 24)) continue;
-    if (list.some(b => Math.hypot(b.x - x, b.y - y) < 90)) continue;
-    list.push({ x, y, got: false });
-  }
+  order.forEach((p, i) => {
+    const n = Math.floor(count / order.length) + (i < count % order.length ? 1 : 0);   // 이 블록에 놓을 개수
+    const slot = p.w / n;     // 블록을 n 칸으로 나눠 한 칸에 1개씩 (서로 겹치지 않게)
+    for (let j = 0; j < n; j++) {
+      list.push({ x: p.x + slot * j + 25 + Math.random() * (slot - 50), y: p.y - 34, got: false });
+    }
+  });
   return list;
 }
 

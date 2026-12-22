@@ -5,15 +5,38 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>공룡의 오렌지 먹기</title>
 <style>
-  html, body { margin: 0; height: 100%; background: #16241a; color: #eee; font-family: "Malgun Gothic", sans-serif; }
-  body { display: flex; flex-direction: column; align-items: center; justify-content: center; }
-  canvas { width: min(100vw, 160vh); max-width: 960px; height: auto; image-rendering: pixelated; }
-  p { margin: 8px 0 0; font-size: 14px; color: #bcd0bf; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+    background: #2f6b4a radial-gradient(circle, #387a55 3px, transparent 3.5px) 0 0 / 30px 30px;
+    color: #fff4d6; font-family: "Malgun Gothic", sans-serif;
+  }
+  h1 { margin: 0 0 8px; display: flex; align-items: center; gap: 12px; font-size: 32px; line-height: 40px; text-shadow: 0 3px 0 #1d4430; }
+  /* 오렌지 시트(17프레임)를 한 칸씩 넘겨서 돌린다 */
+  .orange {
+    width: 40px; height: 32px; image-rendering: pixelated;
+    background: url(assets/images/orange_spin.png) 0 0 / 680px 32px; animation: spin 1.4s steps(17) infinite;
+  }
+  @keyframes spin { to { background-position-x: -680px; } }
+  canvas {
+    width: min(960px, calc(100vw - 32px), calc((100vh - 165px) * 16 / 9)); height: auto; image-rendering: pixelated;
+    border-radius: 10px; box-shadow: 0 0 0 5px #fff4d6, 0 0 0 10px #a8643a, 0 0 0 13px #3b2230, 0 20px 0 6px #1d4430;
+  }
+  p { margin: 14px 0 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; font-size: 15px; }
+  kbd {
+    display: inline-grid; place-items: center; width: 28px; height: 26px; border-radius: 6px;
+    background: #fff4d6; color: #3b2230; font: bold 14px "Malgun Gothic", sans-serif; box-shadow: 0 3px 0 #a8643a;
+  }
+  p span { margin-left: 6px; }
+  @media (max-width: 480px) { h1 { font-size: 22px; } }
+  @media (prefers-reduced-motion: reduce) { .orange { animation: none; } }
 </style>
 </head>
 <body>
+<h1><i class="orange"></i>공룡의 오렌지 먹기<i class="orange"></i></h1>
 <canvas id="game" width="960" height="540"></canvas>
-<p>← ↑ ↓ → 방향키로 공룡을 움직여 오렌지를 먹어요</p>
+<p><kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd><span>공룡을 움직여 오렌지를 먹고, 무 괴물을 피해요</span></p>
 <script src="game.js"></script>
 </body>
 </html>
